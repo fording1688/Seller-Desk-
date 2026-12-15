@@ -1,0 +1,11 @@
+*
+!.gitignore
+!README.md
+!运营与选品设计.md
+!Start.cmd
+!index.html
+!ads.mjs
+!listings.mjs
+!ops.mjs
+!server.mjs
+!test-sync.mjs

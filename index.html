@@ -1,0 +1,202 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Amazon Desk · 店铺工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#192839;font:14px/1.6 "Microsoft YaHei",sans-serif}aside{position:fixed;width:214px;background:#112435;color:white;height:100vh;padding:28px 18px}b.logo{font:700 20px Arial;display:block;margin:0 6px 46px}.logo i{font-style:normal;background:#ffb44c;color:#112435;padding:5px 9px;border-radius:9px;margin-right:8px}button,input,select,textarea{font:inherit;color:inherit;padding:9px 14px;border:1px solid #dae0e7;background:white;border-radius:8px}button{cursor:pointer;font-weight:600}button:hover{filter:brightness(.94)}aside button{width:100%;text-align:left;background:transparent;border:0;color:#c0cedb;margin:4px 0;padding:12px}aside button.on{background:#244158;color:white;box-shadow:inset 3px 0 #ffb44c}small,.muted{color:#687887;font-size:12px}aside small{color:#93a9bf;letter-spacing:1px}aside footer{position:absolute;bottom:28px;left:28px}main{margin-left:214px;padding:0 4vw 50px;max-width:1650px}header,.row{display:flex;align-items:center;gap:12px;justify-content:space-between}header{min-height:78px;border-bottom:1px solid #dce2ea;margin-bottom:30px}.primary{background:#ffb44c;color:#1c2a38;border-color:#ffb44c}.dark{background:#163950;color:white;border-color:#163950}h1{font-size:26px;margin:0}h2{font-size:17px;margin:0}p{margin:5px 0}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:23px 0}.card{background:white;padding:21px;border:1px solid #e0e5eb;border-radius:14px}.stat{font:600 30px Arial;margin-top:9px}.pill{font-size:12px;background:#e0f5ed;color:#10705b;padding:5px 10px;border-radius:18px;white-space:nowrap}.warn{color:#925213;background:#fff2dd}.item{display:grid;grid-template-columns:80px 1fr 105px 110px 72px;gap:18px;align-items:center;padding:20px 0;border-top:1px solid #edf0f4}.item img,.thumb{width:78px;height:78px;object-fit:contain;border:1px solid #e5e9ed;border-radius:10px}.item b{font-size:15px;overflow-wrap:anywhere}.item small{display:block;margin-top:6px}.toolbar{margin-bottom:18px}.form{display:grid;grid-template-columns:1fr 1fr;gap:15px}.wide{grid-column:1/-1}label{font-size:13px;font-weight:600}label input,label textarea,label select{display:block;width:100%;margin-top:5px;font-weight:400}textarea{resize:vertical;min-height:88px}input:focus,textarea:focus{outline:2px solid #5a9bb8}.media{display:flex;flex-wrap:wrap;gap:12px;margin:15px 0}.media img{width:140px;height:140px;object-fit:contain;border-radius:9px;border:1px solid #dae0e7}.media button{padding:4px 8px;font-size:12px}.media div{text-align:center}.panel{margin-top:18px}.banner{padding:13px 16px;border-radius:9px;margin:16px 0;line-height:1.9}#toast{position:fixed;right:30px;bottom:30px;background:#143b46;color:white;padding:13px 20px;border-radius:10px;z-index:4}#toast:empty{display:none}.wrap{flex-wrap:wrap}.actions{position:sticky;bottom:0;background:#f3f5f8;padding:14px 0}button:disabled{opacity:.55}a{color:#166087}
+@media(max-width:920px){aside{position:static;width:auto;height:auto;padding:10px}aside button{width:auto}aside small,aside footer,b.logo{display:none}main{margin:0}.grid{grid-template-columns:1fr 1fr}.item{grid-template-columns:65px 1fr 65px;gap:8px}.item img{width:60px}.item .price,.item .pill{display:none}.row,header{flex-wrap:wrap}.form{display:block}label{display:block;margin:10px 0}}
+.report{width:100%;border-collapse:collapse;text-align:right}.report td,.report th,.line{padding:9px;border-bottom:1px solid #edf0f4}summary{cursor:pointer;color:#146d82}#app>section{margin-top:28px}#app>section .card{margin-bottom:18px}</style>
+<aside><b class="logo"><i>A</i>Amazon Desk</b><small>运营工作区</small><nav id="nav"></nav><footer><small>● 本机存储 · SQLite<br>Amazon Desk　v1.0</small></footer></aside>
+<main><header id="head"></header><section id="app"></section></main><div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let state,tab=0,filter='',editing,dirty=false,timer
+const tabs=['▦　商品工作台','▧　图片素材','◫　店铺管理','↻　线上商品','◉　每日运营','＋　选品与上架']
+function msg(t){$('toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',4000)}
+async function api(path,data){const r=await fetch('/'+path,data?{method:'POST',headers:{'X-Desk':'1'},body:data instanceof File?data:JSON.stringify(data)}:{});const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+window.onunhandledrejection=e=>msg(e.reason.message)
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+function options(id,all=false){return '<option value="">'+(all?'全部店铺':'未分配店铺')+'</option>'+(state.stores||[]).map(s=>'<option value="'+esc(s.id)+'" '+(s.id===id?'selected':'')+'>'+esc(s.name)+'</option>').join('')}
+function storeName(x){return state.stores?.find(s=>s.id===x.store)?.name||'未分配店铺'}
+function checks(x){
+ const m=[];for(const [k,v] of Object.entries({store:'分配店铺',brand:'品牌',sku:'SKU',model:'型号',part:'零件编号',description:'描述',code:'商品编码或豁免说明'}))if(!x[k]?.trim())m.push(v)
+ if(!(Number(x.price)>0))m.push('售价')
+ if(!x.images.length||x.images[0]?.startsWith('CBN-'))m.push('白底主图')
+ if((x.bullets||'').split('\n').filter(s=>s.trim()).length!==5)m.push('五条要点')
+ if(x.name.length>75)m.push('标题超过 75 字符')
+ if(x.sku&&state.products.some(t=>t.id!==x.id&&t.store===x.store&&t.sku===x.sku))m.push('SKU 重复')
+ if(x.id==='leather'&&/\bCBN\b/i.test([x.name,x.model,x.part,x.bullets,x.description].join(' ')))m.push('真皮轮混入 CBN 参数')
+ if(x.review!=='已核对')m.push('人工复核')
+ return m
+}
+const filtered=()=>state.products.filter(p=>!filter||p.store===filter)
+function go(n=0){if(dirty&&!confirm('放弃未保存的修改？'))return;dirty=false;editing=null;tab=n
+ $('nav').innerHTML=[4,3,5,0,1,2].map(i=>'<button class="'+(n===i?'on':'')+'" onclick="go('+i+')">'+tabs[i]+'</button>').join('')
+ $('head').innerHTML='<div><b>Amazon</b>　/　'+tabs[n].slice(2)+'</div><div class="row"><span class="pill">● 本地草稿</span><select onchange="filter=this.value;go(tab)">'+options(filter,true)+'</select></div>'
+ clearTimeout(deskTimer)
+ if(n===4||n===5){$('head').querySelector('.pill').textContent=n===4?'美国站 · 经营数据':'本地测算';scrollTo(0,0);if(n===4)desk().catch(e=>msg(e.message));else selection();return}
+ if(n===3){$('head').querySelector('.pill').textContent='美国站 · 只读';$('app').textContent='读取商品库…';online();return}
+ const p=filtered(),stores=state.stores||[]
+ const stats=[['已同步店铺',stores.length],['商品草稿',p.length],['待检查',p.filter(x=>checks(x).length).length],['商品图片',p.reduce((a,b)=>a+b.images.length,0)]]
+ $('app').innerHTML=n===0?'<div class="row"><div><h1>商品工作台</h1><p class="muted">整理 Listing、核对规格并准备上架素材</p></div><button onclick="go(3)">↻ 同步线上商品</button><button class="primary" onclick="edit()">＋ 新建商品</button></div><div class="grid">'+stats.map(([t,v])=>'<div class="card"><span class="muted">'+t+'</span><div class="stat">'+v+'</div></div>').join('')+'</div><div class="card"><div class="row toolbar"><h2>商品草稿</h2><input placeholder="搜索标题、SKU、型号" oninput="window.list(this.value)"><button onclick="download()">导出 JSON</button></div><div id="list"></div></div>':n===1?'<h1>图片素材</h1>'+p.map(x=>'<div class="card panel"><b>'+esc(x.name)+'</b><div class="media">'+x.images.map(f=>'<a href="/media/'+f+'" download><img src="/media/'+f+'"><br>下载原图 ↓</a>').join('')+'</div><button onclick="edit(\''+x.id+'\')">管理图片</button></div>').join(''):'<div class="row"><h1>紫鸟店铺</h1><button class="primary" onclick="connect(this)">同步店铺</button></div><p>最近同步　'+(state.time?new Date(state.time).toLocaleString():'尚未同步')+'</p>'+stores.map((s,i)=>'<div class="card panel row"><div><h2>'+esc(s.name)+'</h2><small>'+esc(s.platform)+' · '+state.products.filter(x=>x.store===s.id).length+' 份本地草稿</small></div><button class="dark" onclick="connect(this,'+i+')">打开紫鸟店铺 ↗</button></div>').join('')+'<p class="muted panel">同步仅更新店铺名单。请在「线上商品」同步美国站商品。</p>'
+ if(n===0)list('');scrollTo(0,0)}
+function list(q){$('list').innerHTML=filtered().filter(x=>[x.name,x.sku,x.model].join(' ').toLowerCase().includes(q.toLowerCase())).map(x=>'<div class="item">'+(x.images[0]?'<img src="/media/'+x.images[0]+'">':'<span>暂无图片</span>')+'<div><b>'+esc(x.name)+'</b><small>'+esc(x.sku||'无 SKU')+'　·　'+esc(storeName(x))+'　·　'+x.images.length+' 张图</small></div><div class="price"><b>'+(x.price?'$'+esc(x.price):'—')+'</b><small>参考售价</small></div><span class="pill warn">'+(checks(x).length?'待检查 '+checks(x).length+' 项':'已核对')+'</span><button onclick="edit(\''+x.id+'\')">编辑</button></div>').join('')||'<p>暂无匹配的商品</p>'}
+async function connect(btn,i){btn.disabled=true;try{const r=await api(i==null?'sync':'open',i==null?{}:{id:state.stores[i].id});if(i==null){state=r;filter='';go(2)}msg(i==null?'店铺已同步':'已请求紫鸟打开店铺')}finally{btn.disabled=false}}
+const fields={name:'英文商品名称',store:'所属店铺',brand:'品牌',sku:'卖家 SKU',price:'参考售价 USD',model:'型号',part:'零件编号',size:'尺寸 / 规格',code:'UPC / GTIN 或豁免说明',highlight:'商品亮点',bullets:'五点描述（每行一条）',description:'商品描述',notes:'内部备注',review:'核对状态'}
+function edit(id){editing=structuredClone(state.products.find(x=>x.id===id)||{name:'',store:filter,images:[]})
+ $('head').innerHTML='<button onclick="go(tab)">← 返回</button><span class="pill">仅保存到本机</span>'
+ $('app').innerHTML='<h1>'+(id?'编辑商品':'新建商品')+'</h1><div id="check" class="banner warn"></div><form class="card form" id="form">'+Object.entries(fields).map(([k,t])=>{
+ const x=esc(editing[k]),long=['bullets','description','notes'].includes(k)
+ return '<label class="'+(long||k==='name'||k==='highlight'?'wide':'')+'">'+t+(k==='store'?'<select name="store">'+options(editing.store)+'</select>':k==='review'?'<select name="review"><option>待核对</option><option '+(x==='已核对'?'selected':'')+'>已核对</option></select>':long?'<textarea name="'+k+'" rows="'+(k==='bullets'?8:4)+'">'+x+'</textarea>':'<input name="'+k+'" value="'+x+'">')+'</label>'}).join('')+'</form><div class="card panel"><h2>商品图片</h2><small>第一张作为主图。移除只解除关联，本地文件保留。</small><div class="media" id="pics"></div><input type="file" multiple accept="image/png,image/jpeg" onchange="upload(this)"></div><div class="row actions"><small>本地检查不代表亚马逊审核结果</small><button class="dark" id="save" onclick="save()">保存草稿</button></div>'
+ $('form').onsubmit=e=>e.preventDefault();$('form').oninput=()=>{Object.assign(editing,Object.fromEntries(new FormData($('form'))));dirty=true;check()};pics();scrollTo(0,0)}
+function check(){$('check').textContent=checks(editing).join('　·　')||'本地检查通过'}
+function pics(){$('pics').innerHTML=editing.images.map((f,i)=>'<div><img src="/media/'+f+'"><br><button onclick="move('+i+',true)">'+(i?'设为主图':'主图')+'</button> <button onclick="move('+i+',false)">移除</button></div>').join('');check()}
+function move(i,front){const [f]=editing.images.splice(i,1);if(front)editing.images.unshift(f);dirty=true;pics()}
+async function upload(input){$('save').disabled=true;try{for(const file of input.files){if(file.size>10485760)throw Error('单张图片限 10 MB');const x=await api('image',file);editing.images.push(x.file);dirty=true;pics()}}finally{$('save').disabled=false;input.value=''}}
+async function save(){state=await api('save',{product:editing,rev:state.rev});dirty=false;filter='';go();msg('已保存到本机')}
+function download(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(filtered(),null,2)],{type:'application/json'}));a.download='Amazon-Listings.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+let pageNo=1,pageSize=20,lastStore=null
+function metrics(a){
+ if(!a)return '<small>无匹配的商品推广记录</small>'
+ const {cost:c,sales7d:s,clicks:n,impressions:i,purchases7d:o}=a
+ const money=v=>'$'+v.toFixed(2),pct=(v,b)=>b?(100*v/b).toFixed(2)+'%':'—'
+ return '<div style="display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:10px;font-size:13px;color:#50657b">'+
+ [['ACOS',pct(c,s)],['ROAS',c?(s/c).toFixed(2)+'×':'—'],['花费',money(c)],['广告销售额',money(s)],['订单',o],['曝光',i],['点击',n],['CTR',pct(n,i)],['CPC',n?money(c/n):'—'],['转化率',pct(o,n)]].map(([k,v])=>'<span>'+k+' <b style="color:#126a70">'+v+'</b></span>').join('')+'</div>'
+}
+function paginate(items){
+ const pages=Math.max(1,Math.ceil(items.length/pageSize))
+ pageNo=Math.max(1,Math.min(pageNo,pages))
+ const start=(pageNo-1)*pageSize
+ $('pager').innerHTML='<small>共 '+items.length+' 条</small><select id="size">'+[10,20,50,100].map(n=>'<option value="'+n+'" '+(n===pageSize?'selected':'')+'>'+n+' 条/页</option>').join('')+'</select><button id="prev" '+(pageNo===1?'disabled':'')+'>上一页</button><select id="jump">'+Array.from({length:pages},(_,i)=>'<option '+(pageNo===i+1?'selected':'')+' value="'+(i+1)+'">第 '+(i+1)+' / '+pages+' 页</option>').join('')+'</select><button id="next" '+(pageNo===pages?'disabled':'')+'>下一页</button>'
+ $('size').onchange=e=>{pageSize=+e.target.value;pageNo=1;paginate(items)}
+ $('prev').onclick=()=>{pageNo--;paginate(items)}
+ $('next').onclick=()=>{pageNo++;paginate(items)}
+ $('jump').onchange=e=>{pageNo=+e.target.value;paginate(items)}
+ $('results').innerHTML=items.slice(start,start+pageSize).map(x=>'<div style="padding:20px 0;border-top:1px solid #e6edf4;overflow-wrap:anywhere"><div class="row" style="flex-wrap:wrap"><div style="flex:1 1 340px"><b>'+esc(x.name||x.sku)+'</b><small>'+esc(x.shop)+' · SKU '+esc(x.sku)+' · ASIN '+esc(x.asin||'—')+'</small></div><div>'+esc(x.currency||'')+' '+esc(x.price??'—')+'</div><div>库存 '+esc(x.qty??'—')+'<small>'+esc(x.channel)+'</small></div><small>'+esc(x.status||'—')+'</small></div>'+(x.period?metrics(x.ads):'')+'</div>').join('')||'<p>暂无匹配数据</p>'
+}
+let onlineTimer,query=''
+async function online(){
+ clearTimeout(onlineTimer)
+ const data=await api('catalog')
+ if(tab!==3)return
+ const stores=data.filter(s=>!filter||filter===s.id),busy=data.some(s=>s.job?.busy)
+ if(lastStore!==filter){lastStore=filter;pageNo=1}
+ const pending=data.some(s=>s.adJob?.busy)
+ const all=stores.flatMap(s=>(s.items||[]).map(x=>({...x,shop:s.name,period:s.ads?[s.ads.startDate,s.ads.endDate]:null,ads:s.ads?.metrics?.[x.sku]??null})))
+ $('app').innerHTML='<div class="row"><div><h1>线上商品</h1><small>美国站 · 紫鸟 CLI / Amazon SP-API · 只读快照</small></div><button id="fetchAds" '+(pending?'disabled':'')+'>'+(pending?'广告同步中…':'同步广告 · 近30天')+'</button><button class="primary" id="fetchAll" '+(busy?'disabled':'')+'>'+(busy?'正在同步…':filter?'同步当前店铺':'同步所有店铺')+'</button></div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">'+stores.map(s=>'<div class="card"><b>'+esc(s.name)+'</b><div class="stat">'+(s.items?.length??'—')+' <small>SKU</small></div><small>'+(s.time?'上次同步 '+new Date(s.time).toLocaleString():'尚未取得商品快照')+'</small>'+'<small>商品推广 · '+(s.ads?esc(s.ads.startDate+' 至 '+s.ads.endDate):'暂无报表')+'</small><small style="color:#9a5600" class="adState">'+esc(s.adJob?.msg||'')+'</small>'+(s.job?'<p class="banner '+(s.job.failed?'warn':'pill')+'" style="white-space:normal">'+esc(s.job.msg)+'</p>':'')+'</div>').join('')+'</div><div class="card"><div class="row toolbar"><h2>商品列表 · '+all.length+'</h2><input id="findOnline" placeholder="标题 / SKU / ASIN"><button id="exportOnline">导出 JSON</button></div><small>美国站商品推广 · 美元 · 点击后 7 天归因 · 按店铺和 SKU 匹配 · 比率分母为零时显示 —</small><div id="pager" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:15px 0"></div><div id="results"></div></div>'
+ $('fetchAll').onclick=async()=>{try{$('fetchAll').disabled=true;await api('listings',{id:filter});await online()}catch(e){msg(e.message);$('fetchAll').disabled=false}}
+ $('fetchAds').onclick=async()=>{try{$('fetchAds').disabled=true;await api('ads',{id:filter});await online()}catch(e){msg(e.message);$('fetchAds').disabled=false}}
+ const render=()=>paginate(all.filter(x=>[x.name,x.sku,x.asin].join(' ').toLowerCase().includes(query.toLowerCase())))
+ $('findOnline').value=query;$('findOnline').oninput=e=>{pageNo=1;query=e.target.value;render()};render()
+ $('exportOnline').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(all,null,2)]));a.download='US-Listings.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
+ if(busy||pending)onlineTimer=setTimeout(async function poll(){
+ if(tab!==3)return
+ const updated=await api('catalog')
+ if(tab!==3)return
+ if(!busy&&updated.some(s=>s.adJob?.busy)){
+ document.querySelectorAll('.adState').forEach((el,i)=>el.textContent=updated.find(s=>s.id===stores[i]?.id)?.adJob?.msg||'')
+ onlineTimer=setTimeout(poll,5000)
+ }else online()
+ },busy?2500:5000)
+}
+
+const usd=n=>n==null?'—':'$'+n.toFixed(2),sum=(a,k)=>a.reduce((t,x)=>t+x[k],0)
+const stamp=t=>t?new Date(t).toLocaleString():'未同步'
+let deskTimer,limitQty=Number(localStorage.stockLimit||5),limitAcos=Number(localStorage.adLimit||30)
+const panel=(label,v,h)=>'<div class="card"><small>'+label+'</small><div class="stat">'+v+'</div><small>'+h+'</small></div>'
+function shopPanel(s){
+ const days=s.sales?.days||[],d=days.at(-1),prior=sum(days.slice(0,7),'sales'),recent=sum(days.slice(-7),'sales')
+ const ads=s.ads,adDay=ads?.endDate,adRows=Object.entries(ads?.daily?.[adDay]||{}),spend=sum(adRows.map(x=>x[1]),'cost'),sales=sum(adRows.map(x=>x[1]),'sales7d')
+ const inv=Object.entries(s.stock?.inv||{}).sort((a,b)=>a[1].qty-b[1].qty)
+ const zero=inv.filter(([,r])=>!r.qty&&!r.inbound)
+ const low=inv.filter(([,r])=>r.qty<=limitQty)
+ const arriving=low.filter(([,r])=>r.inbound>0)
+ const warn=Object.entries(ads?.metrics||{}).filter(([,a])=>a.cost>0&&(!a.sales7d||100*a.cost/a.sales7d>limitAcos)).sort((a,b)=>b[1].cost-a[1].cost)
+ const max=Math.max(1,...days.map(x=>x.sales))
+ const advice=prior&&recent<prior?'近 7 天销售额减少 '+usd(prior-recent)+'，先核对缺货 SKU，再检查广告流量和转化。':prior?'近 7 天销售额增加 '+usd(recent-prior)+'，优先核对畅销品可售库存。':'等待可比周期。'
+ const bar=days.map(x=>`<div style="flex:1;min-width:48px;text-align:center"><small>${usd(x.sales)}</small><div style="margin:5px auto;background:${x===d?'#f9ac3a':'#168578'};width:58%;height:${Math.max(1,x.sales/max*88)}px;border-radius:4px 4px 0 0"></div><small>${esc(x.date.slice(5))}</small></div>`).join('')
+ return `<section><div class="row"><h2>${esc(s.name)}</h2><small>${esc(s.ops?.msg)} · ${esc(s.adJob?.msg||'广告未刷新')}</small></div>
+ <div class="grid">
+ ${panel('销售额 · '+esc(d?.date||'最近完整日'),usd(d?.sales),d?d.orders+' 单 · '+d.units+' 件':'待同步')}
+ ${panel('近 7 天销售额',d?usd(recent):'—',prior?'较前 7 天 '+((recent/prior-1)*100).toFixed(1)+'%':'无可比基数')}
+ ${panel('SP 花费 · '+esc(adDay||'待同步'),adRows.length?usd(spend):'—',adRows.length?'广告销售 '+usd(sales)+' · ACOS '+(sales?(100*spend/sales).toFixed(1)+'%':'—'):'无当日广告记录')}
+ ${panel('FBA 可售 ≤ '+limitQty+' 件',s.stock?low.length+' 个 SKU':'—',s.stock?'覆盖 '+inv.length+' 个 SKU · 零库存 '+low.filter(x=>!x[1].qty).length:'待同步')}
+ </div>
+ <div class="card"><div style="border-left:4px solid #138880;background:#eef8f7;padding:12px;margin-bottom:14px"><b>今日核对　</b>${advice} ${s.stock?zero.length+' 个 FBA SKU 零可售且无已发在途，先排除停售款。':''}</div><div class="row"><b>每日销售额 · USD</b><small>销售更新于 ${stamp(s.sales?.time)}</small></div>
+ <div style="display:flex;align-items:end;overflow:auto;margin:18px 0">${bar}</div>
+ <details><summary>逐日查看销售额、订单、件数及广告表现</summary><div style="overflow:auto"><table class="report"><tr><th>日期</th><th>销售额</th><th>订单</th><th>件数</th><th>SP 花费</th><th>广告销售额</th><th>ACOS</th></tr>${days.slice().reverse().map(x=>{
+ const a=Object.values(ads?.daily?.[x.date]||{}),c=sum(a,'cost'),v=sum(a,'sales7d')
+ return '<tr>'+[x.date,usd(x.sales),x.orders,x.units,a.length?usd(c):'—',a.length?usd(v):'—',v?(100*c/v).toFixed(1)+'%':'—'].map(z=>'<td>'+esc(z)+'</td>').join('')+'</tr>'}).join('')}</table></div></details></div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+ <div class="card"><b>补货核对 · 可售 / 在途及接收中</b><small>${stamp(s.stock?.time)} · 先核对在途和停售计划</small>
+ <select style="margin:10px 0" onchange="for(const el of this.nextElementSibling.children)el.style.display=!this.value||el.dataset.kind===this.value?'flex':'none'"><option value="">全部 FBA · ${inv.length}</option><option value="none">零可售且无已发在途 · ${zero.length}</option><option value="low">低库存且无已发在途 · ${low.length-zero.length-arriving.length}</option><option value="arriving">低库存或缺货，有在途 · ${arriving.length}</option></select>
+ <div style="max-height:255px;overflow:auto">${inv.map(([sku,x])=>`<div class="row line" data-kind="${x.qty>limitQty?'ok':x.inbound?'arriving':x.qty?'low':'none'}"><span>${esc(sku)}</span><b style="color:${x.qty<=limitQty?'#b44b16':'#197663'}">${x.qty} / ${x.inbound}</b></div>`).join('')||'暂无库存记录'}</div></div>
+ <div class="card"><b>广告复查 · 近 30 天 SP</b><small>${ads?esc(ads.startDate+' 至 '+ads.endDate):'等待报表'} · 7 天归因，近期销售可能回补</small>
+ <div style="max-height:255px;overflow:auto">${warn.map(([sku,a])=>`<div class="line"><b>${esc(sku)}</b> · 花费 ${usd(a.cost)} · ${a.sales7d?'ACOS '+(a.cost/a.sales7d*100).toFixed(1)+'%':'未归因出单'}<small>核对搜索词与毛利后再调整竞价</small></div>`).join('')||(ads?'暂无超过阈值的记录':'未取得数据，暂不判断')}</div></div></div></section>`
+}
+async function desk(){
+ clearTimeout(deskTimer)
+ const data=(await api('catalog')).filter(s=>!filter||s.id===filter)
+ if(tab!==4)return
+ const today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Los_Angeles'})
+ const enabled=localStorage.dailyOptIn==='yes'
+ if(enabled){
+ for(const s of data){
+ const k='deskLast:'+s.id
+ if(localStorage.getItem(k)===today)continue
+ localStorage.setItem(k,today)
+ try{
+ if(!s.ops?.busy)await api('ops',{id:s.id})
+ if(!s.adJob?.busy)await api('ads',{id:s.id})
+ }catch(e){localStorage.removeItem(k);msg(e.message);return}
+ return desk()
+ }
+ }
+ const busy=data.some(s=>s.ops?.busy||s.adJob?.busy)
+ $('app').innerHTML=`<div class="row"><div><h1>每日运营</h1><small>美国站 · 太平洋时间 · 完整自然日 · 同步会消耗紫鸟积分</small></div><button id="daily">同步销售与库存</button><button class="primary" id="dailyAds" ${data.some(s=>s.adJob?.busy)?'disabled':''}>同步广告</button></div>
+ <div class="row" style="justify-content:start;margin:16px 0;flex-wrap:wrap"><label><input style="width:auto" id="autoDaily" type="checkbox" ${enabled?'checked':''}> 每日首次打开时同步所选店铺（消耗积分）</label>预警阈值　FBA 可售 ≤ <input type="number" min="0" style="width:85px" id="qtyLimit" value="${limitQty}"> 件　ACOS ＞ <input type="number" min="0" style="width:85px" id="acosLimit" value="${limitAcos}"> % <button id="setLimit">应用</button></div>
+ ${data.map(shopPanel).join('')||'请先同步店铺'}`
+ $('autoDaily').onchange=e=>{localStorage.dailyOptIn=e.target.checked?'yes':'no';desk()}
+ $('setLimit').onclick=()=>{if(![$('qtyLimit'),$('acosLimit')].every(x=>x.value&&x.reportValidity()))return;localStorage.stockLimit=limitQty=+$('qtyLimit').value;localStorage.adLimit=limitAcos=+$('acosLimit').value;desk()}
+ for(const [id,path] of [['daily','ops'],['dailyAds','ads']])$(id).onclick=async()=>{try{await api(path,{id:filter});desk()}catch(e){msg(e.message)}}
+ if(busy)deskTimer=setTimeout(async function pollDesk(){
+ if(tab!==4)return
+ const r=(await api('catalog')).filter(s=>!filter||s.id===filter)
+ if(r.some((s,i)=>s.ops?.busy!==data[i]?.ops?.busy||s.adJob?.busy!==data[i]?.adJob?.busy))desk()
+ else deskTimer=setTimeout(pollDesk,8000)
+ },6000)
+}
+
+const ideas=()=>JSON.parse(localStorage.deskIdeas||'[]')
+function calc(x){
+ const breakEven=x.price-x.cost-x.fee-x.price*x.rate/100
+ return {net:breakEven-x.price*x.spend/100,acos:100*breakEven/x.price}
+}
+function selection(){
+ const list=ideas().filter(x=>!filter||x.store===filter).sort((a,b)=>calc(b).net-calc(a).net)
+ $('app').innerHTML=`<h1>选品与上架准备</h1><p>录入候选商品与成本，按预计单件贡献排序。测算假设每笔订单均由广告带来，未计入的税费、退货与固定成本需另行核算。</p>
+ <form class="card form" id="idea"><label>目标店铺<select required name="store">${options(filter)}</select></label><label>英文品名<input required name="name"></label>
+ ${[['price','售价 USD'],['cost','采购及头程 USD'],['fee','配送及其他单件费用 USD'],['rate','佣金率 %'],['spend','预估 ACOS %']].map(([k,t])=>'<label>'+t+'<input required type="number" name="'+k+'" min="'+(k==='price'?'0.01':'0')+'" step="0.01"></label>').join('')}
+ <label>品牌<input name="brand"></label><label>SKU<input required name="sku"></label><label>规格<input name="size"></label><label class="wide">已核实的英文卖点，每行一条<textarea name="facts"></textarea></label>
+ <div class="wide row"><b id="estimate">请填写售价和费用</b><button class="primary">加入候选池</button></div></form>
+ <h2>候选池 · ${list.length}</h2><small>保存在本机当前浏览器 · 转成草稿后保存至工作台数据库</small>
+ ${list.map((x,i)=>`<div class="card row"><div><b>${esc(x.name)}</b><small>${esc(storeName(x))} · ${esc(x.sku)} · 售价 ${usd(+x.price)}</small></div><div>预计单件贡献 ${usd(calc(x).net)}<small>盈亏平衡 ACOS ${calc(x).acos.toFixed(1)}% · ${calc(x).net<=0?'先复核成本与定价':'复核需求、竞争与合规'}</small></div><button id="draft${i}">生成上架草稿</button></div>`).join('')}`
+ const form=$('idea'),values=()=>Object.fromEntries(new FormData(form))
+ form.oninput=()=>{dirty=true;const x=values();$('estimate').textContent=['price','cost','fee','rate','spend'].every(k=>x[k]!==''&&+x[k]>=0)&&+x.price>0?'预计贡献 '+usd(calc(x).net)+' · 盈亏平衡 ACOS '+calc(x).acos.toFixed(1)+'%':'请填写售价和费用'}
+ form.onsubmit=e=>{e.preventDefault();const x=values();x.sku=x.sku.trim();x.name=x.name.trim();if(!x.sku||!x.name)return msg('请填写品名与 SKU');localStorage.deskIdeas=JSON.stringify([x,...ideas().filter(y=>y.sku!==x.sku||y.store!==x.store)]);dirty=false;selection()}
+ list.forEach((x,i)=>$('draft'+i).onclick=async()=>{
+ if(dirty)return msg('请先保存正在填写的候选项')
+ const existing=state.products.find(y=>y.store===x.store&&y.sku===x.sku)
+ if(existing){tab=0;edit(existing.id);return}
+ const btn=$('draft'+i);btn.disabled=true
+ try{
+ const shop=(await api('catalog')).find(s=>s.id===x.store)
+ if(!shop?.items)throw Error('请先同步目标店铺商品')
+ if(shop.items.some(y=>y.sku===x.sku))throw Error('该 SKU 已在线上，已停止创建')
+ const bullets=x.facts.split('\n').map(t=>t.trim()).filter(Boolean)
+ const name=[x.brand,x.name,x.size].filter(Boolean).join(' ')
+ const product={name,brand:x.brand,size:x.size,sku:x.sku,store:x.store,price:x.price,images:[],review:'待核对',bullets:bullets.slice(0,5).join('\n'),description:[name,...bullets].join('\n'),notes:'预计单件贡献 '+usd(calc(x).net)+' · 盈亏平衡 ACOS '+calc(x).acos.toFixed(1)+'%'}
+ state=await api('save',{product,rev:state.rev});tab=0;edit(state.products[0].id)
+ }catch(e){msg(e.message);btn.disabled=false}
+ })
+}
+
+api('state').then(r=>{state=r;go(location.hash==='#online'?3:location.hash==='#ideas'?5:4)})
+</script></html>
